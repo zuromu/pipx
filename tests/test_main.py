@@ -718,6 +718,24 @@ def test_log_file_is_owner_only() -> None:
     assert stat.S_IMODE(current_log_file().stat().st_mode) == 0o600
 
 
+@SKIP_IF_WINDOWS
+@pytest.mark.usefixtures("pipx_temp_env")
+def test_pipx_directories_are_private_under_a_group_writable_umask() -> None:
+    CTX.home.mkdir(parents=True)
+    CTX.home.chmod(0o775)
+    previous: Final[int] = os.umask(0o002)
+    try:
+        assert not run_pipx_cli(["install", "pycowsay"])
+    finally:
+        os.umask(previous)
+
+    assert [stat.S_IMODE(path.stat().st_mode) for path in (CTX.home, CTX.venvs, CTX.venvs / "pycowsay")] == [
+        0o700,
+        0o700,
+        0o700,
+    ]
+
+
 @pytest.mark.usefixtures("pipx_temp_env")
 def test_log_dir_that_cannot_change_mode_still_logs(mocker: MockerFixture) -> None:
     mocker.patch.object(Path, "chmod", autospec=True, side_effect=PermissionError)

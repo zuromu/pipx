@@ -114,7 +114,7 @@ from pipx.redact import redact_url_credentials
 from pipx.result import OperationError, OperationResult, OutputFormat, error_envelope, render_result
 from pipx.shared_libs import shared_pip_cooldown, skip_shared_libs_maintenance
 from pipx.subprocess_runner import stream_subprocess_stdout_to_stderr
-from pipx.util import PipxError, mkdir, open_owner_only, reject_empty_index
+from pipx.util import PipxError, mkdir, mkdir_private, open_owner_only, reject_empty_index
 from pipx.venv import VenvContainer
 from pipx.version import version as __version__
 from pipx.wrap import pipx_wrap
@@ -1970,7 +1970,9 @@ def _setup(args: argparse.Namespace) -> None:
     # these only read paths, so they also work for users who cannot write the (global) home
     if args.command not in {"environment", "list"}:
         try:
-            mkdir(CTX.venvs)
+            # the home holds the environments, so neither may be writable by another account
+            for directory in (CTX.home, CTX.venvs):
+                mkdir_private(directory)
             mkdir(CTX.bin_dir)
             mkdir(CTX.man_dir)
             mkdir(CTX.venv_cache)

@@ -63,6 +63,19 @@ def mkdir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+def mkdir_private(path: Path) -> None:
+    """Create a directory only its owner can change, unless it exists already.
+
+    :param path: the directory to create.
+    """
+    if not path.is_dir():
+        _LOGGER.info("creating directory %s", path)
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # a directory created by an older pipx kept the umask mode; one owned by another account keeps whatever it has
+    with suppress(OSError):
+        path.chmod(0o700)
+
+
 def which_on_path(executable: str) -> str | None:
     """Find an executable by explicit path or in the directories on PATH.
 

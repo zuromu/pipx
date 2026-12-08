@@ -26,6 +26,7 @@ __lazy_modules__ = [
 ]
 
 import logging
+import os
 import stat
 import time
 from contextlib import suppress
@@ -94,6 +95,7 @@ from pipx.util import (
     PipxError,
     full_package_description,
     get_venv_paths,
+    mkdir_private,
     owner_only_file_lock,
     read_pth_file,
     which_on_path,
@@ -190,7 +192,7 @@ class VenvContainer:
         :param venv_dir: the directory of the environment.
         :returns: the lock, which is not yet held.
         """
-        self._root.mkdir(parents=True, exist_ok=True)
+        mkdir_private(self._root)
         return owner_only_file_lock(self._root / f".{canonicalize_name(venv_dir.name)}.lock")
 
 
@@ -342,14 +344,20 @@ class Venv:  # ruff:ignore[too-many-public-methods]  # single facade over a pipx
             assert_not_pip_under_uv("pip", self._backend.name)
         if (interpreter := Path(self.python)).name != self.python:
             self.python = absolute_python_path(interpreter)
-        self.backend.create_venv(
-            self.root,
-            python=self.python,
-            venv_args=venv_args,
-            pip_args=pip_args,
-            include_pip=override_shared,
-            verbose=self.verbose,
-        )
+        # the environment holds the installer's packages, so no other account may change it
+        mkdir_private(self.root)
+        previous_umask: Final[int] = os.umask(0o077)
+        try:
+            self.backend.create_venv(
+                self.root,
+                python=self.python,
+                venv_args=venv_args,
+                pip_args=pip_args,
+                include_pip=override_shared,
+                verbose=self.verbose,
+            )
+        finally:
+            os.umask(previous_umask)
         self._site_packages = None
 
         self.pipx_metadata.venv_args = venv_args
