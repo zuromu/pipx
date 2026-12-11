@@ -187,14 +187,14 @@ def test_reinstall_refuses_changeable_preinstall_source(
     assert _recorded_preinstall() == (["acme_toolkit-1.0.dist-info"], [str(toolkit.resolve())])
 
 
-def test_legacy_rebuild_requires_original_preinstall_sources(
+def test_rebuild_requires_original_preinstall_sources_when_record_omits_them(
     preinstalled_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     toolkit, _application = preinstalled_app
     record = CTX.venvs / "acme-app" / PIPX_INFO_FILENAME
     metadata = json.loads(record.read_text(encoding="utf-8"))
     del metadata["main_package"]["preinstall_packages"]
-    metadata["pipx_metadata_version"] = "0.12"
+    metadata["pipx_metadata_version"] = "0.13"
     record.write_text(json.dumps(metadata), encoding="utf-8")
 
     assert run_pipx_cli(["reinstall", "acme-app"]) == 1
@@ -210,6 +210,25 @@ def test_legacy_rebuild_requires_original_preinstall_sources(
     path.write_text(json.dumps(snapshot), encoding="utf-8")
     assert not run_pipx_cli(["install-all", "--force", str(path)])
     assert _recorded_preinstall() == (["acme_toolkit-1.0.dist-info"], [str(toolkit.resolve())])
+
+
+@pytest.mark.parametrize(
+    "rebuild",
+    [
+        pytest.param(["reinstall", "pycowsay"], id="reinstall"),
+        pytest.param(["reinstall-all"], id="reinstall-all"),
+    ],
+)
+def test_legacy_record_without_preinstall_history_rebuilds(installed_pycowsay: Path, rebuild: list[str]) -> None:
+    record = installed_pycowsay / PIPX_INFO_FILENAME
+    metadata = json.loads(record.read_text(encoding="utf-8"))
+    del metadata["main_package"]["preinstall_packages"]
+    metadata["pipx_metadata_version"] = "0.12"
+    record.write_text(json.dumps(metadata), encoding="utf-8")
+
+    assert not run_pipx_cli(rebuild)
+
+    assert PipxMetadata(installed_pycowsay).main_package.preinstall_packages == []
 
 
 @SKIP_IF_WINDOWS
