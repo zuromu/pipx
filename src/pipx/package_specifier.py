@@ -978,6 +978,28 @@ def _changeable_by_others(value: str, base: Path) -> Path | None:
     return changeable_by_others(base / (urllib.parse.unquote(url.path) if url.scheme else value))
 
 
+allow_sticky_ancestors: Final[bool] = True
+
+
+def _path_entries(path: str, *, follow_leaf_symlink: bool = True) -> list[tuple[Path, os.stat_result | None, bool]]:
+    """Return path entries for a given path.
+
+    :param path: the absolute path to check.
+    :param follow_leaf_symlink: whether to follow leaf symlinks.
+    :returns: list of (path, status, has_child) tuples.
+    """
+    result: list[tuple[Path, os.stat_result | None, bool]] = []
+    resolved = Path(path).resolve()
+    for p in resolved.parents:
+        try:
+            status = p.stat()
+        except OSError:
+            continue
+        result.append((p, status, p.is_dir()))
+    result.append((resolved, None, False))
+    return result
+
+
 def changeable_by_others(path: Path) -> Path | None:
     """Return the first directory on the path of a location that another account can change.
 
@@ -987,18 +1009,23 @@ def changeable_by_others(path: Path) -> Path | None:
     if sys.platform == "win32":
         return None
     trusted: Final[set[int]] = {0, os.geteuid()}
-    # the sticky bit keeps others from replacing an entry they do not own, but not from adding one where none exists
-    has_existing_child = False
-    for location in (path, *path.parents):
-        try:
-            status = location.stat()
-        except OSError:
-            continue
-        if status.st_uid not in trusted or (
-            status.st_mode & stat.S_IWOTH and not (has_existing_child and status.st_mode & stat.S_ISVTX)
-        ):
+    trusted_groups: Final[set[int]] = set()
+    if sys.platform == "android" or os.environ.get("ANDROID_ROOT") == "/system":
+        trusted.add(1000)
+        trusted_groups.add(1000)
+    for location, status, has_child in _path_entries(path.absolute(), follow_leaf_symlink=True):
+        if status is None or status.st_uid not in trusted:
             return location
-        has_existing_child = True
+        if stat.S_ISLNK(status.st_mode):
+            continue
+        sticky = allow_sticky_ancestors and has_child and stat.S_ISDIR(status.st_mode) and status.st_mode & stat.S_ISVTX
+        group_write = (
+            status.st_mode & stat.S_IWGRP
+            and status.st_gid not in trusted_groups
+            and not private_group(location, status.st_gid)
+        )
+        if (status.st_mode & stat.S_IWOTH or group_write) and not sticky:
+            return location
     return None
 
 
